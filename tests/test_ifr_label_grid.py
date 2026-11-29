@@ -780,6 +780,29 @@ def test_min_area_zero_does_not_split_off_a_speck():
     assert len(fc["features"]) == 1, _labels(fc)
 
 
+def test_after_a_split_a_piece_under_the_500_floor_is_absorbed_even_at_min_area_zero():
+    """
+    The 500 sq mi floor governs SURVIVAL as well as splitting. MIN AREA 0;
+    the component splits (14,000 CIG beside 6,000 fog, both over 500); a
+    ~100 sq mi PCPN blob -- a third group -- sits on the CIG's south edge.
+    It is not enclosed and it is over MIN AREA 0, so only the floor can
+    absorb it: two polygons, not three.
+    """
+    ceiling, vis3, vis1, precip = _cig_beside_fog(6000.0)
+    speck = np.zeros(RULES_SHAPE, dtype=bool)
+    speck[SPLIT_ROWS.stop:SPLIT_ROWS.stop + 3, 70:74] = True   # touches the CIG's bottom row
+    vis3[speck] = 80.0
+    precip[speck] = 80.0
+    speck_sq_mi = float(np.broadcast_to(_RULES_CELL_AREAS, RULES_SHAPE)[speck].sum())
+    assert 80.0 <= speck_sq_mi <= 120.0, speck_sq_mi   # ~100 sq mi
+    assert ceiling[SPLIT_ROWS.stop - 1, 70:74].min() == 80.0, "the speck must touch the CIG blob"
+
+    fc = _polygonize((ceiling, vis3, vis1, precip), neighborhood_radius_nm=0.0, min_area_sq_mi=0.0)
+
+    assert len(fc["features"]) == 2, f"the {speck_sq_mi:.0f} sq mi PCPN piece survived: {_labels(fc)}"
+    assert not any("PCPN" in (wx or "") for _cause, wx in _labels(fc)), _labels(fc)
+
+
 # ---------------------------------------------------------------------------
 # v1 vs v2 on the same cached grid -- REPORT ONLY, no assertions. Run
 # the suite with -s to see it.

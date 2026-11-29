@@ -145,13 +145,20 @@ decision moves into raster space and the output is contoured once:
 4. **Split by attribute group, judged by absolute area.** The seven
    classes fall into three groups (`IFR_CLASS_GROUPS`): ceiling-only
    {1}, PCPN {2, 5}, mist/fog {3, 4, 6, 7}. Each group's 4-connected blobs
-   are labelled. If fewer than two blobs reach
-   max(`min_area_sq_mi`, `MIN_SPLIT_AREA_SQ_MI`) — the latter 500 sq mi, a
-   constant, so MIN AREA 0 doesn't split off every speck — the component
-   is drawn whole. Otherwise every blob is a sub-region, and sub-regions
-   absorb anything enclosed by another region regardless of size, and
-   anything below `min_area_sq_mi`, into the largest-perimeter-sharing
-   neighbour. Those are the only two absorption triggers.
+   are labelled. One **split floor**, max(`min_area_sq_mi`,
+   `MIN_SPLIT_AREA_SQ_MI`), governs both splitting and survival;
+   `MIN_SPLIT_AREA_SQ_MI` is 500 sq mi, a constant, so that MIN AREA 0
+   neither splits off nor keeps every speck.
+   - *Splitting:* if fewer than two blobs reach the floor, the component is
+     drawn whole.
+   - *Survival:* otherwise every blob is a sub-region, and sub-regions
+     absorb anything enclosed by another region regardless of size, and
+     anything below the floor, into the largest-perimeter-sharing
+     neighbour. Those are the only two absorption triggers.
+
+   So a piece too small to cause a split is also too small to survive one.
+   At MIN AREA 0, a 100 sq mi PCPN blob on the edge of a component that
+   splits is absorbed, not drawn as its own polygon.
 
    *Why absolute area:* the rule this replaced judged by fraction of the
    whole — one class at ≥ `DOMINANT_FRACTION` (0.50, now retired) drew the
@@ -1934,3 +1941,17 @@ what should have said so first.
   §3.5.
 - HZ, FU and BLSN are deliberately not automated for either hazard: no NBM
   field exists, and per AWC practice they are rare enough to add by hand.
+
+---
+
+## 10. Backlog
+
+Open items: decided on, deliberately left to a separate change, not yet done. (§9 lists limits we accept; this lists ones we intend to fix.)
+
+- **MTN OBSC FG rule.** IFR v2 tags FG where P(vis < 1 SM) ≥
+  `FG_VIS_RATIO` × P(vis < 3 SM) (§2.1), but MTN OBSC's
+  `_determine_weather_type()` (pipeline/hazards/mtn_obsc.py) still tags FG
+  where P(vis < 1 SM) ≥ threshold. It likely has the same blind spot in
+  California valley fog: on the 2026-11-28 21Z package, F12, P(vis < 1 SM)
+  peaked at 36% statewide. Fix: the same ratio, as its own change, with
+  its own real-data check.

@@ -349,12 +349,18 @@ FG_VIS_RATIO = 0.5
 # now judged by absolute area -- see MIN_SPLIT_AREA_SQ_MI.
 INCLUDE_FRACTION = 0.25
 
-# A component is split by attribute group only when at least TWO
-# same-group blobs each reach max(min_area_sq_mi, MIN_SPLIT_AREA_SQ_MI);
-# otherwise it is drawn whole. MIN AREA alone is the natural floor (a
-# piece that would fail MIN AREA on its own shouldn't be carved out), but
-# at MIN AREA 0 every speck of a different group would split its host,
-# so this is the floor under the floor. A constant, not a control.
+# THE SPLIT FLOOR, max(min_area_sq_mi, MIN_SPLIT_AREA_SQ_MI), and it
+# governs BOTH halves of the split rule (see _partition_component):
+#   - SPLITTING: a component splits only when at least two blobs (each a
+#     4-connected piece of one attribute group) reach the floor;
+#     otherwise it is drawn whole.
+#   - SURVIVAL: once it splits, any piece below the floor is absorbed
+#     into its neighbour.
+# MIN AREA alone is the natural floor (a piece that would fail MIN AREA
+# on its own shouldn't be carved out), but at MIN AREA 0 every speck of
+# a different group would split its host -- or, once something else had
+# split it, survive as its own sliver of a polygon. So this is the floor
+# under the floor. A constant, not a control.
 MIN_SPLIT_AREA_SQ_MI = 500.0
 
 # Contours are traced from a coarsened copy of the region grid: NBM's
@@ -896,28 +902,30 @@ def _absorb_holes(region_ids: np.ndarray, target_id: int, region_mask: np.ndarra
 
 
 def _absorb_within_component(
-    region_ids: np.ndarray, comp_mask: np.ndarray, cell_areas: np.ndarray, min_area_sq_mi: float = 0.0
+    region_ids: np.ndarray, comp_mask: np.ndarray, cell_areas: np.ndarray, floor_sq_mi: float = 0.0
 ) -> None:
     """
     Absorbs sub-regions inside one component, in place, until stable:
 
       - any sub-region fully enclosed by another (regardless of size) --
         see _absorb_holes() for why this one is mandatory;
-      - any sub-region below min_area_sq_mi, into whichever neighbour it
-        shares the most boundary with. The component as a whole passed
-        MIN AREA, so splitting it must not produce pieces that would
-        fail it: measured on the 2026-11-11 09Z F00 cycle, a 3,128 sq mi
-        component split by class into 1,538 + 1,589, and both were
+      - any sub-region below floor_sq_mi, into whichever neighbour it
+        shares the most boundary with. The caller passes the split floor,
+        max(MIN AREA, MIN_SPLIT_AREA_SQ_MI). The component as a whole
+        passed MIN AREA, so splitting it must not produce pieces that
+        would fail it: measured on the 2026-11-11 09Z F00 cycle, a 3,128
+        sq mi component split by class into 1,538 + 1,589, and both were
         published under a 3,000 sq mi minimum. Absorbing keeps that area
         drawn, as one polygon, instead of losing it to the final filter.
+        And the 500 sq mi part keeps a split at MIN AREA 0 from leaving
+        100 sq mi slivers standing as polygons of their own.
 
     Those are the ONLY two triggers. There used to be a third -- a
     sub-region under INCLUDE_FRACTION of its component was absorbed --
     and it is gone on purpose: a fraction of the whole makes a 6,376 sq
     mi valley fog area lose to any big enough neighbour (see
     INCLUDE_FRACTION). Whether a piece is big enough to stand alone is an
-    absolute-area question, decided by MIN AREA here and by
-    MIN_SPLIT_AREA_SQ_MI in _partition_component().
+    absolute-area question, decided by the split floor.
 
     Enclosure runs first each pass: absorbing an enclosed region grows
     its host, whereas the reverse ordering can dissolve a region that
@@ -945,7 +953,7 @@ def _absorb_within_component(
             continue
 
         smallest = min(ids, key=lambda rid: region_areas[rid])
-        if region_areas[smallest] >= min_area_sq_mi:
+        if region_areas[smallest] >= floor_sq_mi:
             return
 
         neighbour = _largest_shared_boundary_neighbour(region_ids, masks[smallest], comp_mask)
@@ -995,7 +1003,9 @@ def _partition_component(
          own, so there is nothing to split it against.
       3. Otherwise every blob is a sub-region, and they absorb each
          other per _absorb_within_component() -- enclosure, and area
-         below MIN AREA. Nothing else.
+         below that SAME floor. Nothing else. One floor for both, so a
+         piece too small to cause a split is also too small to survive
+         one (MIN AREA 0 included, where the floor is 500 sq mi).
 
     Why absolute area rather than fraction of the component (the rule
     this replaced -- DOMINANT_FRACTION / INCLUDE_FRACTION): whether a
@@ -1039,7 +1049,7 @@ def _partition_component(
         region_ids[mask] = next_region_id
         next_region_id += 1
 
-    _absorb_within_component(region_ids, comp_mask, cell_areas, min_area_sq_mi)
+    _absorb_within_component(region_ids, comp_mask, cell_areas, split_floor)
     return next_region_id
 
 
@@ -1375,10 +1385,10 @@ def polygonize_ifr_grid_v2(
          v1's other failure mode (a small polygon failing the filter
          inside a larger one leaves a gap).
       4. Within each surviving component, split by attribute group
-         (ceiling-only / PCPN / mist-fog) only if at least two
-         same-group blobs each reach max(MIN AREA,
+         (ceiling-only / PCPN / mist-fog) only if at least two blobs
+         each reach the split floor, max(MIN AREA,
          MIN_SPLIT_AREA_SQ_MI); otherwise draw it whole. Split pieces
-         then absorb anything enclosed or below MIN AREA --
+         then absorb anything enclosed or below that same floor --
          _partition_component(). Judged by ABSOLUTE area, not fraction
          of the component, so valley fog isn't swallowed by a big
          stratus neighbour (2026-11-28 21Z, F12).
