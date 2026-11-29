@@ -100,6 +100,19 @@ NWSI 10-811 defines IFR as *ceiling below 1,000 ft and/or visibility below
 The 1 SM field exists only to separate FG from BR; the precip field only to
 separate PCPN from both. Neither is a hazard criterion on its own.
 
+**FG is a ratio, not a threshold (v2).** A cell already IFR by visibility is
+FG when P(vis < 1 SM) ≥ `FG_VIS_RATIO` × P(vis < 3 SM), with
+`FG_VIS_RATIO` = 0.5 — "at least half the chance of being under 3 SM is the
+chance of being under 1 SM". The old rule, P(vis < 1 SM) ≥ threshold, never
+fired in California fog: NBM's 1 SM probability is much more cautious than
+its 3 SM one, and on the 2026-11-28 21Z package (NBM 28/15Z), F12, it
+peaked at 36% anywhere in the state under widespread Central Valley fog.
+So 66/36 is FG and 60/20 is BR. The ratio is a fixed constant rather than a
+control, and does not move with the threshold slider: the threshold decides
+*which* cells are IFR, not *what kind*. It is written as a multiply, so 0/0
+needs no special case. PCPN still wins where precip crosses. v1 keeps the
+old rule.
+
 ### 2.2 Two polygonizers
 
 `USE_LABEL_GRID_POLYGONIZE` selects between them, and
@@ -129,12 +142,26 @@ decision moves into raster space and the output is contoured once:
 3. **Connected components, then the area filter applied to whole
    components.** A component below `min_area_sq_mi` goes entirely. Nothing
    is dropped out of the middle of an area — v1's other failure mode.
-4. **Absorption within each component.** Either one class covers at least
-   `DOMINANT_FRACTION` (0.50) and the component is drawn whole, or it
-   splits into class sub-regions which then absorb anything below
-   `INCLUDE_FRACTION` (0.25) or below `min_area_sq_mi` into its
-   largest-perimeter-sharing neighbour, and anything enclosed by another
-   region regardless of size.
+4. **Split by attribute group, judged by absolute area.** The seven
+   classes fall into three groups (`IFR_CLASS_GROUPS`): ceiling-only
+   {1}, PCPN {2, 5}, mist/fog {3, 4, 6, 7}. Each group's 4-connected blobs
+   are labelled. If fewer than two blobs reach
+   max(`min_area_sq_mi`, `MIN_SPLIT_AREA_SQ_MI`) — the latter 500 sq mi, a
+   constant, so MIN AREA 0 doesn't split off every speck — the component
+   is drawn whole. Otherwise every blob is a sub-region, and sub-regions
+   absorb anything enclosed by another region regardless of size, and
+   anything below `min_area_sq_mi`, into the largest-perimeter-sharing
+   neighbour. Those are the only two absorption triggers.
+
+   *Why absolute area:* the rule this replaced judged by fraction of the
+   whole — one class at ≥ `DOMINANT_FRACTION` (0.50, now retired) drew the
+   component whole, and a sub-region under `INCLUDE_FRACTION` (0.25) was
+   absorbed. That makes valley fog lose to any large enough neighbour. On
+   the 2026-11-28 21Z package, F12, a 6,500 sq mi San Joaquin fog area was
+   folded into a 21,000 sq mi coastal-stratus polygon. Whether an area
+   deserves its own polygon shouldn't depend on how big the area next to
+   it happens to be. `INCLUDE_FRACTION` still sets labels (§2.3). v1 keeps
+   the old rules.
 5. **One contour per region**, traced from a copy of the region grid
    coarsened to `CONTOUR_RESOLUTION_DEG` (0.1°, ≈6 nm).
 6. **Shared-arc simplification**, then **clip to the AOR** (holes
@@ -197,7 +224,8 @@ control that does unshare an edge.
 
 ### 2.3 Labels
 
-Cause: include `CIG` if cells whose class includes CIG cover at least
+Labels are the only place fractions still apply in v2 — splitting is by
+absolute area (§2.2 step 4). Cause: include `CIG` if cells whose class includes CIG cover at least
 `INCLUDE_FRACTION` of the region, `VIS` likewise, both → `CIG/VIS`. If
 neither clears the floor, whichever is larger wins, so every region gets a
 cause.

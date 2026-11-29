@@ -47,7 +47,15 @@ FG, e.g. a foggy area still shows "BR/FG", not just "FG" alone. Where
 PCPN and FG conditions genuinely overlap in the same location, PCPN
 wins (it's the more likely actual cause of reduced visibility when
 precipitation is genuinely occurring there) -- FG is only attributed
-where visibility<1SM crosses threshold AND precipitation does NOT.
+where precipitation does NOT cross threshold.
+
+WHAT COUNTS AS FG DIFFERS BETWEEN v1 AND v2. v1 tags FG where
+P(vis<1SM) itself crosses threshold. v2 tags FG, within cells already IFR
+by visibility, where P(vis<1SM) >= FG_VIS_RATIO (0.5) * P(vis<3SM) --
+see FG_VIS_RATIO. NBM's 1 SM probability is far more cautious than its
+3 SM one: on the 2026-11-28 21Z package (NBM 28/15Z), F12, it peaked at
+36% anywhere in California under widespread Central Valley fog, so v1's
+rule could never tag FG there at a 50% threshold.
 
 GEOGRAPHIC SPLITTING BY CAUSE: rather than one merged "is this IFR"
 polygon set with a multi-tag label bolted on afterward, polygons are
@@ -107,7 +115,9 @@ single raster partition contoured once, which cannot overlap by
 construction. USE_LABEL_GRID_POLYGONIZE picks between them and
 polygonize_ifr_grid_active() is what production callers actually call,
 so reverting to v1 while forecasters review v2's output is a one-line
-change. v1 and its tests are deliberately left untouched.
+change. v1 and its tests are deliberately left untouched -- including
+the FG rule above and v2's attribute-group split (see
+_partition_component), which v1 does not have: v1 keeps the old rules.
 
 TWO-PHASE DESIGN (important for the web app's live parameter
 adjustment): this module is deliberately split into an EXPENSIVE,
@@ -264,8 +274,9 @@ USE_LABEL_GRID_POLYGONIZE = True
 # cause    : CIG where ceiling alone crosses, VIS where visibility alone
 #            crosses, CIG/VIS where both do.
 # weather  : only meaningful where visibility crosses -- PCPN if precip
-#            also crosses, else FG if visibility<1SM crosses, else BR.
-#            PCPN winning over FG on overlap is the existing convention
+#            also crosses, else FG if P(vis<1SM) is at least FG_VIS_RATIO
+#            of P(vis<3SM), else BR. PCPN winning over FG on overlap is
+#            the existing convention
 #            (see this module's docstring): if it is genuinely
 #            precipitating, precipitation is the more likely cause of
 #            the restriction than fog.
@@ -285,17 +296,66 @@ IFR_CLASS_LABELS = {
 }
 IFR_CLASS_VALUES = {label: value for value, label in IFR_CLASS_LABELS.items()}
 
+# THE ATTRIBUTE GROUPS a component may be SPLIT along (v2 only). Seven
+# classes are too fine a cut for geometry: VIS BR beside CIG/VIS BR is
+# the same mist with a ceiling over part of it, and a forecaster would
+# not draw a line between them. Three groups are what a forecaster does
+# draw a line between -- a ceiling-only deck, precipitation, and
+# mist/fog -- so the split rule (see _partition_component) labels blobs
+# of a GROUP, while the label (see _region_cause_and_weather) still reads
+# the seven classes underneath.
+IFR_GROUP_CIG = 1
+IFR_GROUP_PCPN = 2
+IFR_GROUP_MIST_FOG = 3
+IFR_CLASS_GROUPS = {
+    1: IFR_GROUP_CIG,        # CIG
+    2: IFR_GROUP_PCPN,       # VIS PCPN
+    5: IFR_GROUP_PCPN,       # CIG/VIS PCPN
+    3: IFR_GROUP_MIST_FOG,   # VIS FG
+    4: IFR_GROUP_MIST_FOG,   # VIS BR
+    6: IFR_GROUP_MIST_FOG,   # CIG/VIS FG
+    7: IFR_GROUP_MIST_FOG,   # CIG/VIS BR
+}
+
+# FG BY RATIO, NOT BY THRESHOLD. A cell that is already IFR by
+# visibility (P(vis<3SM) >= threshold) is tagged FG when
+# P(vis<1SM) >= FG_VIS_RATIO * P(vis<3SM): "of the chance that
+# visibility is under 3 SM, at least half is the chance it's under 1 SM."
+#
+# Why not P(vis<1SM) >= threshold, as before: NBM's 1 SM probability is
+# a much more cautious field than its 3 SM one, and a 50% bar on it is
+# rarely reached even under dense fog. Measured on the 2026-11-28 21Z
+# package (NBM 28/15Z), F12: P(vis<1SM) peaked at 36% anywhere in
+# California while the Central Valley was under widespread dense fog, so
+# FG could never be tagged at the default threshold. 66/36 is FG here;
+# 60/20 is BR.
+#
+# Deliberately a fixed constant, not a forecaster control, and
+# deliberately independent of the threshold slider: moving THRESH
+# changes WHICH cells are IFR, not what kind of IFR a cell is.
+# Written as a multiply (no division), so 0/0 is simply "not FG".
+FG_VIS_RATIO = 0.5
+
 # A class counts toward a cause/weather tag once it covers this much of
-# a region, and a sub-region survives on its own once it covers this
-# much of its component. One constant for both because they are the same
-# editorial judgement: "is there enough of this here to be worth saying."
+# a region -- "is there enough of this here to be worth saying."
+#
+# LABELS ONLY (v2). It used to decide splits too: a sub-region survived
+# on its own once it covered this much of its component, and one class
+# covering DOMINANT_FRACTION (0.50, now retired) drew the component
+# whole. Measured by fraction of the WHOLE, valley fog loses to any
+# large neighbour: on the 2026-11-28 21Z package, F12, a 6,500 sq mi San
+# Joaquin fog area (31% of its component) was folded into a 21,000 sq mi
+# coastal-stratus polygon because the stratus covered >= 50%. Splits are
+# now judged by absolute area -- see MIN_SPLIT_AREA_SQ_MI.
 INCLUDE_FRACTION = 0.25
 
-# If one class covers at least this much of a component, the component
-# is drawn as a single area rather than split into class sub-regions --
-# a forecaster wouldn't draw an internal boundary to carve off a
-# minority pocket from an otherwise uniform area.
-DOMINANT_FRACTION = 0.50
+# A component is split by attribute group only when at least TWO
+# same-group blobs each reach max(min_area_sq_mi, MIN_SPLIT_AREA_SQ_MI);
+# otherwise it is drawn whole. MIN AREA alone is the natural floor (a
+# piece that would fail MIN AREA on its own shouldn't be carved out), but
+# at MIN AREA 0 every speck of a different group would split its host,
+# so this is the floor under the floor. A constant, not a control.
+MIN_SPLIT_AREA_SQ_MI = 500.0
 
 # Contours are traced from a coarsened copy of the region grid: NBM's
 # ~2.5km cells produce far more boundary detail than a forecaster draws
@@ -566,6 +626,11 @@ def polygonize_ifr_grid(
     reasoning and the real-valued (not boolean-flattened) sentinel
     trick used to preserve sub-pixel-accurate contours per layer.
 
+    KEEPS THE OLD RULES, deliberately: FG here is P(vis<1SM) >= threshold
+    (not v2's FG_VIS_RATIO), and the layers above are v1's only split --
+    none of v2's attribute groups or MIN_SPLIT_AREA_SQ_MI. v1 exists as
+    the revert path, so it stays what it was.
+
     All three layers are clipped to the ARTCC boundary first, so no
     polygon extends past AWC's area of responsibility even where NBM
     has real coverage out over the Pacific, Canada, or the Atlantic --
@@ -739,7 +804,9 @@ def _build_class_grid(
     """
     cig = ceil_grid >= threshold_pct
     vis = vis3_grid >= threshold_pct
-    fog = vis1_grid >= threshold_pct
+    # FG by ratio, not threshold -- see FG_VIS_RATIO. Multiplied rather
+    # than divided so a 0/0 cell needs no special case (it's not vis).
+    fog = vis & (vis1_grid >= FG_VIS_RATIO * vis3_grid)
     pcp = precip_grid >= threshold_pct
 
     # Weather offset within a cause block: 0=PCPN, 1=FG, 2=BR, matching
@@ -836,21 +903,25 @@ def _absorb_within_component(
 
       - any sub-region fully enclosed by another (regardless of size) --
         see _absorb_holes() for why this one is mandatory;
-      - any sub-region covering less than INCLUDE_FRACTION of the
-        component, into whichever neighbour it shares the most boundary
-        with;
-      - likewise any sub-region below min_area_sq_mi. The component as a
-        whole passed MIN AREA, so splitting it must not produce pieces
-        that would fail it: measured on the 2026-11-11 09Z F00 cycle, a
-        3,128 sq mi component split by class into 1,538 + 1,589, both
-        clearing INCLUDE_FRACTION, and both were published under a
-        3,000 sq mi minimum. Absorbing keeps that area drawn, as one
-        polygon, instead of losing it to the final filter.
+      - any sub-region below min_area_sq_mi, into whichever neighbour it
+        shares the most boundary with. The component as a whole passed
+        MIN AREA, so splitting it must not produce pieces that would
+        fail it: measured on the 2026-11-11 09Z F00 cycle, a 3,128 sq mi
+        component split by class into 1,538 + 1,589, and both were
+        published under a 3,000 sq mi minimum. Absorbing keeps that area
+        drawn, as one polygon, instead of losing it to the final filter.
 
-    Enclosure runs first each pass: absorbing an enclosed region can
-    push its host over the inclusion floor, whereas the reverse ordering
-    can dissolve a region that was about to become someone's hole
-    filling anyway.
+    Those are the ONLY two triggers. There used to be a third -- a
+    sub-region under INCLUDE_FRACTION of its component was absorbed --
+    and it is gone on purpose: a fraction of the whole makes a 6,500 sq
+    mi valley fog area lose to any big enough neighbour (see
+    INCLUDE_FRACTION). Whether a piece is big enough to stand alone is an
+    absolute-area question, decided by MIN AREA here and by
+    MIN_SPLIT_AREA_SQ_MI in _partition_component().
+
+    Enclosure runs first each pass: absorbing an enclosed region grows
+    its host, whereas the reverse ordering can dissolve a region that
+    was about to become someone's hole filling anyway.
     """
     areas = np.broadcast_to(cell_areas, region_ids.shape)
 
@@ -862,7 +933,6 @@ def _absorb_within_component(
 
         masks = {rid: region_ids == rid for rid in ids}
         region_areas = {rid: float(areas[masks[rid]].sum()) for rid in ids}
-        component_area = sum(region_areas.values())
 
         merged = False
         for rid in ids:
@@ -875,10 +945,7 @@ def _absorb_within_component(
             continue
 
         smallest = min(ids, key=lambda rid: region_areas[rid])
-        if (
-            region_areas[smallest] / component_area >= INCLUDE_FRACTION
-            and region_areas[smallest] >= min_area_sq_mi
-        ):
+        if region_areas[smallest] >= min_area_sq_mi:
             return
 
         neighbour = _largest_shared_boundary_neighbour(region_ids, masks[smallest], comp_mask)
@@ -917,41 +984,60 @@ def _partition_component(
     Turns one connected component into one or more regions, writing
     their ids into `region_ids`. Returns the next free id.
 
-    Either the component is dominated by a single class (>=
-    DOMINANT_FRACTION) and is drawn whole, or it splits into class
-    sub-regions which then absorb each other per
-    _absorb_within_component().
+    THE SPLIT RULE, by attribute group and absolute area:
 
-    Sub-regions are the CONNECTED components of each class, not each
-    class as a whole: two separate blobs of BR either side of a PCPN
-    band are two areas a forecaster would draw separately, and -- more
-    to the point -- one region made of two disconnected blobs would
-    contour into two rings, which is exactly the thing step 5 asserts
-    can't happen. 4-connectivity here (against 8 for the components
-    themselves) keeps a region's own outline from pinching through a
-    diagonal touch.
+      1. Label the 4-connected blobs of each attribute group
+         (IFR_CLASS_GROUPS: ceiling-only, PCPN, mist/fog). Classes in
+         the same group never split from each other.
+      2. If fewer than two blobs reach
+         max(min_area_sq_mi, MIN_SPLIT_AREA_SQ_MI), draw the component
+         whole: there is at most one area big enough to stand on its
+         own, so there is nothing to split it against.
+      3. Otherwise every blob is a sub-region, and they absorb each
+         other per _absorb_within_component() -- enclosure, and area
+         below MIN AREA. Nothing else.
+
+    Why absolute area rather than fraction of the component (the rule
+    this replaced -- DOMINANT_FRACTION / INCLUDE_FRACTION): whether a
+    6,500 sq mi fog area deserves its own polygon doesn't depend on how
+    big the stratus next to it happens to be. Measured on the 2026-11-28
+    21Z package, F12: San Joaquin fog was folded into a coastal-stratus
+    polygon by the fraction rule. See INCLUDE_FRACTION.
+
+    Sub-regions are the CONNECTED blobs of each group, not each group as
+    a whole: two separate blobs of BR either side of a PCPN band are two
+    areas a forecaster would draw separately, and -- more to the point
+    -- one region made of two disconnected blobs would contour into two
+    rings, which is exactly the thing step 5 asserts can't happen.
+    4-connectivity here (against 8 for the components themselves) keeps
+    a region's own outline from pinching through a diagonal touch.
     """
     areas = np.broadcast_to(cell_areas, class_grid.shape)
-    component_area = float(areas[comp_mask].sum())
 
-    classes, counts = np.unique(class_grid[comp_mask], return_counts=True)
-    class_areas = {
-        int(cls): float(areas[comp_mask & (class_grid == cls)].sum())
-        for cls in classes
-        if cls > 0
-    }
-    if not class_areas:
+    group_lookup = np.zeros(max(IFR_CLASS_GROUPS) + 1, dtype=np.uint8)
+    for cls, group in IFR_CLASS_GROUPS.items():
+        group_lookup[cls] = group
+    group_grid = np.where(comp_mask, group_lookup[class_grid], 0)
+
+    groups = [int(g) for g in np.unique(group_grid) if g > 0]
+    if not groups:
         return next_region_id
 
-    if max(class_areas.values()) / component_area >= DOMINANT_FRACTION:
+    blobs = []  # (mask, area)
+    for group in groups:
+        labelled = measure.label(group_grid == group, connectivity=1)
+        for blob_id in range(1, labelled.max() + 1):
+            mask = labelled == blob_id
+            blobs.append((mask, float(areas[mask].sum())))
+
+    split_floor = max(min_area_sq_mi, MIN_SPLIT_AREA_SQ_MI)
+    if sum(area >= split_floor for _mask, area in blobs) < 2:
         region_ids[comp_mask] = next_region_id
         return next_region_id + 1
 
-    for cls in sorted(class_areas):
-        blobs = measure.label(comp_mask & (class_grid == cls), connectivity=1)
-        for blob_id in range(1, blobs.max() + 1):
-            region_ids[blobs == blob_id] = next_region_id
-            next_region_id += 1
+    for mask, _area in blobs:
+        region_ids[mask] = next_region_id
+        next_region_id += 1
 
     _absorb_within_component(region_ids, comp_mask, cell_areas, min_area_sq_mi)
     return next_region_id
@@ -1288,10 +1374,14 @@ def polygonize_ifr_grid_v2(
          nothing is ever dropped out of the middle of an area, which is
          v1's other failure mode (a small polygon failing the filter
          inside a larger one leaves a gap).
-      4. Within each surviving component, either one dominant class
-         takes the whole thing or class sub-regions absorb each other
-         until every survivor is worth drawing and none encloses
-         another -- _partition_component().
+      4. Within each surviving component, split by attribute group
+         (ceiling-only / PCPN / mist-fog) only if at least two
+         same-group blobs each reach max(MIN AREA,
+         MIN_SPLIT_AREA_SQ_MI); otherwise draw it whole. Split pieces
+         then absorb anything enclosed or below MIN AREA --
+         _partition_component(). Judged by ABSOLUTE area, not fraction
+         of the component, so valley fog isn't swallowed by a big
+         stratus neighbour (2026-11-28 21Z, F12).
       5. One contour per region, traced from a coarsened copy of the
          region grid. Adjacent regions share boundary vertices exactly,
          because the 0.5 isoline between an A cell and a B cell is the

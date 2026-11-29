@@ -38,11 +38,15 @@ from shapely.geometry import shape as shapely_shape
 from pipeline.boundaries import CONUS_BOUNDARY_PATH, get_boundary_mask
 from pipeline.hazards.ifr import (
     CONTOUR_RESOLUTION_DEG,
-    DOMINANT_FRACTION,
+    FG_VIS_RATIO,
+    IFR_CLASS_GROUPS,
     IFR_CLASS_LABELS,
+    IFR_CLASS_NONE,
     IFR_CLASS_VALUES,
     INCLUDE_FRACTION,
+    MIN_SPLIT_AREA_SQ_MI,
     _build_class_grid,
+    _cell_areas_sq_mi,
     _cell_dimensions_km,
     _close_envelope,
     _fully_inside_downsample,
@@ -259,29 +263,25 @@ def test_inclusion_floor_puts_a_large_enough_blob_into_the_label():
     )
 
 
-def test_dominant_class_collapses_the_component_into_one_area():
+def test_classes_in_the_same_group_never_split_from_each_other():
     """
-    PCPN at 60% of the component, side by side with BR at 40% -- NOT
-    enclosed, and the minority is comfortably over the inclusion floor,
-    so absorption has no reason to fire. Only the dominance rule can
-    produce a single area here, which is what makes this a test of that
-    rule rather than of absorption.
+    REPLACES the old dominance test (DOMINANT_FRACTION is retired).
 
-    Without dominance this would be two polygons sharing a boundary --
-    a legal but needlessly fussy answer to "the whole area is
-    precipitation-driven with a drier eastern third".
+    VIS BR beside CIG/VIS BR -- two classes, both large, side by side,
+    neither enclosed. They are the same attribute group (mist/fog; see
+    IFR_CLASS_GROUPS): the same mist with a ceiling over part of it, which
+    a forecaster would not draw a line through. So one area, whose label
+    still reads both classes underneath.
     """
+    assert IFR_CLASS_GROUPS[IFR_CLASS_VALUES[("VIS", "BR")]] == IFR_CLASS_GROUPS[IFR_CLASS_VALUES[("CIG/VIS", "BR")]]
     ceiling, vis3, vis1, precip = _blank_grids()
     vis3[40:160, 40:260] = 80.0
-    precip[40:160, 40:172] = 80.0  # 132 of 220 columns = 60%
+    ceiling[40:160, 40:150] = 80.0  # half of it also has a ceiling
 
     fc = _polygonize((ceiling, vis3, vis1, precip))
 
-    assert len(fc["features"]) == 1, (
-        f"one class covers {0.6:.0%} >= DOMINANT_FRACTION ({DOMINANT_FRACTION:.0%}), so the "
-        f"component should be drawn whole; got {len(fc['features'])} polygons"
-    )
-    assert _labels(fc) == [("VIS", "PCPN/BR")]
+    assert len(fc["features"]) == 1, f"same-group classes split into {_labels(fc)}"
+    assert _labels(fc) == [("CIG/VIS", "BR")]
 
 
 # ---------------------------------------------------------------------------
@@ -491,10 +491,10 @@ def _three_region_component(pocket_rows, pocket_cols, divider_col):
     """
     One component split three ways: CIG on the left, VIS/BR on the
     right, and a VIS/PCPN pocket at (pocket_rows, pocket_cols) that
-    straddles the divider between them. All three land above
-    INCLUDE_FRACTION and none reaches DOMINANT_FRACTION, so neither the
-    inclusion floor nor the dominance rule can fire -- absorption is the
-    only thing that could merge anything.
+    straddles the divider between them. All three are far above MIN AREA
+    and are in three different attribute groups (CIG, mist/fog, PCPN), so
+    the split rule fires and the area floor can't -- enclosure absorption
+    is the only thing that could merge anything.
     """
     ceiling, vis3, vis1, precip = _blank_grids()
     component = np.zeros(RULES_SHAPE, dtype=bool)
@@ -596,7 +596,7 @@ def test_region_wrapping_two_others_absorbs_both():
     left = np.zeros(RULES_SHAPE, dtype=bool)
     left[:, :154] = True
 
-    frame = component & ~interior            # 40% -- under DOMINANT_FRACTION
+    frame = component & ~interior            # 40%, big enough to stand alone if it didn't wrap
     ceiling[frame] = 80.0
     vis3[interior] = 80.0
     precip[interior & ~left] = 80.0
@@ -631,6 +631,153 @@ def test_class_grid_assigns_exactly_one_class_per_cell():
         IFR_CLASS_VALUES[("CIG/VIS", "FG")],   # both, fog without precip
     ]
     assert set(IFR_CLASS_LABELS) == set(range(1, 8)), "seven classes plus 0 for no hazard"
+
+
+# ---------------------------------------------------------------------------
+# FG by ratio: P(vis<1SM) >= FG_VIS_RATIO * P(vis<3SM). Motivated by the
+# 2026-11-28 21Z package, where California's P(vis<1SM) peaked at 36% --
+# under any sane threshold -- in dense valley fog.
+# ---------------------------------------------------------------------------
+
+def _one_cell_class(vis3, vis1, threshold=50.0, precip=0.0, ceiling=0.0):
+    grid = _build_class_grid(
+        np.array([[ceiling]]), np.array([[vis3]]), np.array([[vis1]]), np.array([[precip]]), threshold
+    )
+    return int(grid[0, 0])
+
+
+def test_fg_ratio_tags_66_36_as_fog():
+    """36 >= 0.5 * 66 = 33: FG, though 36% is under the 50% threshold."""
+    assert FG_VIS_RATIO == 0.5
+    assert _one_cell_class(66.0, 36.0) == IFR_CLASS_VALUES[("VIS", "FG")]
+
+
+def test_fg_ratio_tags_60_20_as_mist():
+    """20 < 0.5 * 60 = 30: BR."""
+    assert _one_cell_class(60.0, 20.0) == IFR_CLASS_VALUES[("VIS", "BR")]
+
+
+def test_fg_ratio_zero_over_zero_is_no_hazard_and_raises_nothing():
+    """The ratio is a multiply, so 0/0 can't divide by zero -- and with
+    nothing above threshold the cell isn't IFR at all."""
+    with np.errstate(all="raise"):
+        assert _one_cell_class(0.0, 0.0) == IFR_CLASS_NONE
+
+
+def test_fg_does_not_move_with_the_threshold():
+    """
+    THRESH decides WHICH cells are IFR, not what kind. 66/36 stays FG and
+    60/20 stays BR at every threshold where the cell is IFR at all --
+    including 10%, where the old rule (vis1 >= threshold) would have
+    called 60/20 fog.
+    """
+    for threshold in (10.0, 30.0, 50.0, 60.0):
+        assert _one_cell_class(66.0, 36.0, threshold) == IFR_CLASS_VALUES[("VIS", "FG")], threshold
+        assert _one_cell_class(60.0, 20.0, threshold) == IFR_CLASS_VALUES[("VIS", "BR")], threshold
+
+
+def test_pcpn_still_wins_over_ratio_fog():
+    assert _one_cell_class(66.0, 36.0, precip=80.0) == IFR_CLASS_VALUES[("VIS", "PCPN")]
+    assert _one_cell_class(66.0, 36.0, precip=80.0, ceiling=80.0) == IFR_CLASS_VALUES[("CIG/VIS", "PCPN")]
+
+
+
+# ---------------------------------------------------------------------------
+# The split rule: attribute groups, absolute area. Motivated by the same
+# package, F12: a 6,500 sq mi San Joaquin fog area was folded into a
+# 21,000 sq mi coastal-stratus polygon because the old rule judged by
+# fraction of the whole (DOMINANT_FRACTION, now retired).
+# ---------------------------------------------------------------------------
+
+SPLIT_ROWS = slice(80, 120)
+_RULES_CELL_AREAS = _cell_areas_sq_mi(RULES_SPEC, RULES_SHAPE)
+
+
+def _cols_for_area(col0: int, target_sq_mi: float) -> slice:
+    """The column slice from col0 whose SPLIT_ROWS rectangle first reaches target_sq_mi."""
+    per_col = np.broadcast_to(_RULES_CELL_AREAS, RULES_SHAPE)[SPLIT_ROWS].sum(axis=0)
+    col = col0
+    total = 0.0
+    while total < target_sq_mi:
+        total += per_col[col]
+        col += 1
+    return slice(col0, col)
+
+
+def _cig_beside_fog(fog_sq_mi: float, enclosed: bool = False):
+    """
+    A ~14,000 sq mi CIG blob with a fog blob (VIS FG: 80/60) of fog_sq_mi
+    either butted against its east edge, or -- enclosed=True -- sitting in
+    the middle of a CIG frame.
+    """
+    ceiling, vis3, vis1, precip = _blank_grids()
+    if enclosed:
+        ceiling[60:140, 60:240] = 80.0      # ~ 130,000 sq mi frame
+        fog = np.zeros(RULES_SHAPE, dtype=bool)
+        fog[SPLIT_ROWS, _cols_for_area(130, fog_sq_mi)] = True
+        ceiling[fog] = 0.0
+    else:
+        cig_cols = _cols_for_area(60, 14000.0)
+        ceiling[SPLIT_ROWS, cig_cols] = 80.0
+        fog = np.zeros(RULES_SHAPE, dtype=bool)
+        fog[SPLIT_ROWS, _cols_for_area(cig_cols.stop, fog_sq_mi)] = True
+    vis3[fog] = 80.0
+    vis1[fog] = 60.0
+    return (ceiling, vis3, vis1, precip)
+
+
+def test_valley_fog_beside_large_stratus_splits_into_two_areas_sharing_an_edge():
+    """
+    14,000 sq mi CIG beside 6,000 sq mi fog at MIN AREA 3,000. The fog is
+    only 30% of the component (under the retired 50% dominance bar, so the
+    old rule drew this whole as CIG), but both blobs clear
+    max(MIN AREA, MIN_SPLIT_AREA_SQ_MI) -- two areas.
+
+    And they share their edge EXACTLY: the intersection of their
+    boundaries is a line as long as the fog blob is tall, not a scatter
+    of points, and the two together cover their union with no sliver.
+    """
+    fc = _polygonize(_cig_beside_fog(6000.0), neighborhood_radius_nm=0.0, min_area_sq_mi=3000.0)
+
+    assert sorted(_labels(fc)) == [("CIG", None), ("VIS", "BR/FG")], _labels(fc)
+    a, b = _geometries(fc)
+    assert a.intersection(b).area < 1e-9, "the two areas overlap"
+    union = a.union(b)
+    assert union.geom_type == "Polygon" and len(union.interiors) == 0, "sliver or gap between the two areas"
+    shared = a.boundary.intersection(b.boundary).length
+    blob_height_deg = (SPLIT_ROWS.stop - SPLIT_ROWS.start) * abs(RULES_SPEC.dy)
+    assert shared >= 0.8 * blob_height_deg, (
+        f"shared edge is {shared:.3f} deg, expected ~{blob_height_deg:.2f} -- the edges aren't coincident"
+    )
+
+
+def test_small_fog_beside_large_stratus_is_not_split():
+    """Same setup, fog at 2,000 sq mi: only one blob reaches 3,000 -> drawn whole."""
+    fc = _polygonize(_cig_beside_fog(2000.0), neighborhood_radius_nm=0.0, min_area_sq_mi=3000.0)
+    assert len(fc["features"]) == 1, _labels(fc)
+
+
+def test_enclosed_fog_blob_is_absorbed_even_when_large():
+    """
+    A 6,000 sq mi fog blob in the middle of a CIG frame. Both clear the
+    split floor, so the split fires -- but the frame would then have a
+    hole, which a GFA element can't carry, so the fog is absorbed.
+    """
+    fc = _polygonize(_cig_beside_fog(6000.0, enclosed=True), neighborhood_radius_nm=0.0, min_area_sq_mi=3000.0)
+    assert len(fc["features"]) == 1, _labels(fc)
+    assert len(fc["features"][0]["geometry"]["coordinates"]) == 1
+
+
+def test_min_area_zero_does_not_split_off_a_speck():
+    """
+    MIN AREA 0 with a 100 sq mi fog blob beside the CIG: the split floor
+    is max(0, MIN_SPLIT_AREA_SQ_MI) = 500, which the speck doesn't reach,
+    so the component is drawn whole rather than carving off a 100 sq mi
+    polygon.
+    """
+    assert MIN_SPLIT_AREA_SQ_MI == 500.0
+    fc = _polygonize(_cig_beside_fog(100.0), neighborhood_radius_nm=0.0, min_area_sq_mi=0.0)
+    assert len(fc["features"]) == 1, _labels(fc)
 
 
 # ---------------------------------------------------------------------------
