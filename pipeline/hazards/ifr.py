@@ -343,8 +343,8 @@ FG_VIS_RATIO = 0.5
 # on its own once it covered this much of its component, and one class
 # covering DOMINANT_FRACTION (0.50, now retired) drew the component
 # whole. Measured by fraction of the WHOLE, valley fog loses to any
-# large neighbour: on the 2026-11-28 21Z package, F12, a 6,500 sq mi San
-# Joaquin fog area (31% of its component) was folded into a 21,000 sq mi
+# large neighbour: on the 2026-11-28 21Z package, F12, a 6,376 sq mi San
+# Joaquin fog area (29% of the result) was folded into a 22,179 sq mi
 # coastal-stratus polygon because the stratus covered >= 50%. Splits are
 # now judged by absolute area -- see MIN_SPLIT_AREA_SQ_MI.
 INCLUDE_FRACTION = 0.25
@@ -913,7 +913,7 @@ def _absorb_within_component(
 
     Those are the ONLY two triggers. There used to be a third -- a
     sub-region under INCLUDE_FRACTION of its component was absorbed --
-    and it is gone on purpose: a fraction of the whole makes a 6,500 sq
+    and it is gone on purpose: a fraction of the whole makes a 6,376 sq
     mi valley fog area lose to any big enough neighbour (see
     INCLUDE_FRACTION). Whether a piece is big enough to stand alone is an
     absolute-area question, decided by MIN AREA here and by
@@ -999,7 +999,7 @@ def _partition_component(
 
     Why absolute area rather than fraction of the component (the rule
     this replaced -- DOMINANT_FRACTION / INCLUDE_FRACTION): whether a
-    6,500 sq mi fog area deserves its own polygon doesn't depend on how
+    6,376 sq mi fog area deserves its own polygon doesn't depend on how
     big the stratus next to it happens to be. Measured on the 2026-11-28
     21Z package, F12: San Joaquin fog was folded into a coastal-stratus
     polygon by the fraction rule. See INCLUDE_FRACTION.

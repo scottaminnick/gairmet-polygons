@@ -157,8 +157,8 @@ decision moves into raster space and the output is contoured once:
    whole — one class at ≥ `DOMINANT_FRACTION` (0.50, now retired) drew the
    component whole, and a sub-region under `INCLUDE_FRACTION` (0.25) was
    absorbed. That makes valley fog lose to any large enough neighbour. On
-   the 2026-11-28 21Z package, F12, a 6,500 sq mi San Joaquin fog area was
-   folded into a 21,000 sq mi coastal-stratus polygon. Whether an area
+   the 2026-11-28 21Z package, F12, a 6,376 sq mi San Joaquin fog area was
+   folded into a 22,179 sq mi coastal-stratus polygon (29% of it). Whether an area
    deserves its own polygon shouldn't depend on how big the area next to
    it happens to be. `INCLUDE_FRACTION` still sets labels (§2.3). v1 keeps
    the old rules.

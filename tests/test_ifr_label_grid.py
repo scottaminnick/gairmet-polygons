@@ -684,8 +684,8 @@ def test_pcpn_still_wins_over_ratio_fog():
 
 # ---------------------------------------------------------------------------
 # The split rule: attribute groups, absolute area. Motivated by the same
-# package, F12: a 6,500 sq mi San Joaquin fog area was folded into a
-# 21,000 sq mi coastal-stratus polygon because the old rule judged by
+# package, F12: a 6,376 sq mi San Joaquin fog area was folded into a
+# 22,179 sq mi coastal-stratus polygon because the old rule judged by
 # fraction of the whole (DOMINANT_FRACTION, now retired).
 # ---------------------------------------------------------------------------
 
