@@ -1955,3 +1955,15 @@ Open items: decided on, deliberately left to a separate change, not yet done. (�
   California valley fog: on the 2026-11-28 21Z package, F12, P(vis < 1 SM)
   peaked at 36% statewide. Fix: the same ratio, as its own change, with
   its own real-data check.
+- **Areas drawn below MIN AREA after redrawing at 0.1°.** MIN AREA is
+  judged on the fine (0.025°) grid (§2.2 steps 3–4); the emitted polygon is
+  traced from the 0.1° coarse grid and then arc-simplified, and can come out
+  smaller. On the 2026-11-28 21Z package, F03, at MIN AREA 1,000, a New
+  Hampshire `CIG/VIS BR/FG` area measured 1,023 sq mi on the fine grid and
+  was drawn at 687 sq mi. **Pre-existing, not caused by the attribute-group
+  split:** the code before it does the same (same package, F00, MIN AREA
+  1,000: an Oregon `CIG` area of 1,241 sq mi on the fine grid drawn at 882
+  sq mi). The split makes it more
+  visible, because it produces more areas sitting just above the floor —
+  this New Hampshire area is one of them. Possible fixes: judge MIN AREA
+  (and the split floor) on the coarse grid, or require a margin above it.
