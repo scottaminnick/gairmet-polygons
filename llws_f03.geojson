@@ -1,0 +1,85 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -71.3,
+              43.724432
+            ],
+            [
+              -71.542792,
+              43.9
+            ],
+            [
+              -71.487614,
+              43.975
+            ],
+            [
+              -71.512501,
+              44.425
+            ],
+            [
+              -71.175,
+              44.4375
+            ],
+            [
+              -70.912579,
+              44.675
+            ],
+            [
+              -70.888546,
+              44.825
+            ],
+            [
+              -71.06686,
+              45.025
+            ],
+            [
+              -70.6,
+              45.414338
+            ],
+            [
+              -70.562483,
+              45.175
+            ],
+            [
+              -70.25,
+              44.97567
+            ],
+            [
+              -71.384462,
+              44.075
+            ],
+            [
+              -71.412276,
+              43.925
+            ],
+            [
+              -71.3,
+              43.724432
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "hazard": "LLWS",
+        "speed_threshold_kt": 30.0,
+        "smooth_sigma_cells": 1.0,
+        "neighborhood_radius_nm": 15.0,
+        "min_area_sq_mi": 300.0,
+        "valid_time": "2026-12-05T18:00:00Z",
+        "model_cycle": "2026-12-05T15:00:00Z",
+        "forecast_hour": 3,
+        "peak_speed_kt": 45.0,
+        "area_sq_mi": 1757,
+        "category": "TANGO",
+        "phenomenon": "LLWS POTENTIAL"
+      }
+    }
+  ]
+}
