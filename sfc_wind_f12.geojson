@@ -1,0 +1,145 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -103.15,
+              44.59659
+            ],
+            [
+              -103.582925,
+              44.675
+            ],
+            [
+              -103.97743,
+              45.375
+            ],
+            [
+              -103.825405,
+              45.95
+            ],
+            [
+              -103.65,
+              46.174138
+            ],
+            [
+              -103.269733,
+              45.9
+            ],
+            [
+              -103.131039,
+              45.575
+            ],
+            [
+              -102.503305,
+              45.025
+            ],
+            [
+              -102.725,
+              44.675629
+            ],
+            [
+              -103.15,
+              44.59659
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "hazard": "SFC_WIND",
+        "speed_threshold_kt": 30.0,
+        "smooth_sigma_cells": 1.5,
+        "neighborhood_radius_nm": 50.0,
+        "min_area_sq_mi": 1000.0,
+        "valid_time": "2026-12-13T03:00:00Z",
+        "model_cycle": "2026-12-12T15:00:00Z",
+        "forecast_hour": 12,
+        "peak_speed_kt": 34.0,
+        "area_sq_mi": 4405,
+        "category": "TANGO",
+        "phenomenon": "STG SFC WND"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -87.025,
+              41.915338
+            ],
+            [
+              -87.697818,
+              43.325
+            ],
+            [
+              -87.661441,
+              43.875
+            ],
+            [
+              -87.25,
+              44.785891
+            ],
+            [
+              -87.049784,
+              44.975
+            ],
+            [
+              -86.7,
+              44.999053
+            ],
+            [
+              -86.502867,
+              44.925
+            ],
+            [
+              -86.43326,
+              44.775
+            ],
+            [
+              -86.486012,
+              43.575
+            ],
+            [
+              -86.255214,
+              43.05
+            ],
+            [
+              -86.266097,
+              42.675
+            ],
+            [
+              -86.475,
+              42.316748
+            ],
+            [
+              -87.025,
+              41.915338
+            ]
+          ]
+        ]
+      },
+      "properties": {
+        "hazard": "SFC_WIND",
+        "speed_threshold_kt": 30.0,
+        "smooth_sigma_cells": 1.5,
+        "neighborhood_radius_nm": 50.0,
+        "min_area_sq_mi": 1000.0,
+        "valid_time": "2026-12-13T03:00:00Z",
+        "model_cycle": "2026-12-12T15:00:00Z",
+        "forecast_hour": 12,
+        "peak_speed_kt": 36.5,
+        "area_sq_mi": 10445,
+        "category": "TANGO",
+        "phenomenon": "STG SFC WND"
+      }
+    }
+  ]
+}
