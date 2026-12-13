@@ -160,7 +160,10 @@ Currently working:
       cumulative one, so it reflects "is it precipitating right now"
       rather than "did it rain at some point since the model run
       started"), visibility < 3SM (already fetched for cause
-      attribution), and a new visibility < 1SM field for fog. HZ/FU/
+      attribution), and a new visibility < 1SM field for fog (v2 tags
+      FG by the ratio P(<1SM) ≥ 0.5 × P(<3SM), not by threshold, and
+      splits areas by attribute group and absolute area — see
+      docs/METHODS.md §2.1–2.2). HZ/FU/
       BLSN are deliberately not covered — per confirmed AWC practice,
       rare enough to add manually within NMAP when finalizing a
       first-guess draft.
